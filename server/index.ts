@@ -1,5 +1,6 @@
 import "dotenv/config";
 import express, { type Request, Response, NextFunction } from "express";
+import helmet from "helmet";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
@@ -9,6 +10,9 @@ const httpServer = createServer(app);
 
 // Trust proxy for secure cookies behind reverse proxy (Replit, etc.)
 app.set("trust proxy", 1);
+
+// no CSP: it needs a list of everything the page loads
+app.use(helmet({ contentSecurityPolicy: false }));
 
 declare module "http" {
   interface IncomingMessage {

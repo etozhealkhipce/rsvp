@@ -10,7 +10,6 @@ import {
 } from "./auth";
 import { storage } from "./storage";
 import {
-  insertSubscriptionSchema,
   insertUserPreferencesSchema,
   users,
 } from "@shared/schema";
@@ -18,6 +17,8 @@ import { updateEmailSchema, updatePasswordSchema } from "@shared/types/auth";
 import { pool, db } from "./db";
 import bcrypt from "bcrypt";
 import { eq } from "drizzle-orm";
+import { timingSafeEqual } from "crypto";
+import { accountLimit } from "./limits";
 
 declare module "express-session" {
   interface SessionData {
@@ -77,32 +78,6 @@ export async function registerRoutes(
       } catch (error) {
         console.error("Error fetching subscription:", error);
         res.status(500).json({ message: "Failed to fetch subscription" });
-      }
-    },
-  );
-
-  app.post(
-    "/api/subscription",
-    requireAuth,
-    async (req: Request, res: Response) => {
-      try {
-        const userId = req.session.userId!;
-        const parsed = insertSubscriptionSchema.safeParse({
-          ...req.body,
-          userId,
-        });
-
-        if (!parsed.success) {
-          return res.status(400).json({ message: "Invalid subscription data" });
-        }
-
-        const subscription = await storage.createOrUpdateSubscription(
-          parsed.data,
-        );
-        res.json(subscription);
-      } catch (error) {
-        console.error("Error updating subscription:", error);
-        res.status(500).json({ message: "Failed to update subscription" });
       }
     },
   );
@@ -173,6 +148,7 @@ export async function registerRoutes(
   app.patch(
     "/api/account/email",
     requireAuth,
+    accountLimit,
     async (req: Request, res: Response) => {
       try {
         const userId = req.session.userId!;
@@ -224,6 +200,7 @@ export async function registerRoutes(
   app.patch(
     "/api/account/password",
     requireAuth,
+    accountLimit,
     async (req: Request, res: Response) => {
       try {
         const userId = req.session.userId!;
@@ -310,29 +287,21 @@ export async function registerRoutes(
         return res.json({ ok: true });
       }
 
+      // Only Telegram knows the secret (scripts/setup-telegram-webhook.ts); without this check
+      // anybody could send updates in the name of any Telegram user
+      const received = Buffer.from(String(req.headers["x-telegram-bot-api-secret-token"] ?? ""));
+      const expected = Buffer.from(webhookSecret ?? "");
+      if (!webhookSecret || received.length !== expected.length || !timingSafeEqual(received, expected)) {
+        console.warn("Telegram webhook refused: TELEGRAM_WEBHOOK_SECRET is not set or does not match");
+        return res.status(401).json({ ok: false });
+      }
+
       // Log incoming webhook for debugging
       console.log(
         "Telegram webhook received:",
         JSON.stringify(update).substring(0, 500),
       );
       console.log("Update type:", update.message ? "message" : update.pre_checkout_query ? "pre_checkout" : update.successful_payment ? "payment" : "unknown");
-
-      // Simple echo for debugging - remove after testing
-      if (update.message?.text && !update.message.text.startsWith("/")) {
-        await sendTelegramMessage(botToken, update.message.chat.id, `Echo: ${update.message.text}`);
-      }
-
-      // Verify webhook authenticity using Telegram's secret_token header
-      if (webhookSecret) {
-        const receivedSecret = req.headers["x-telegram-bot-api-secret-token"];
-        if (receivedSecret !== webhookSecret) {
-          console.warn(
-            "Telegram webhook: Secret token mismatch or missing (header:",
-            receivedSecret ? "present" : "missing",
-            ")",
-          );
-        }
-      }
 
       // Expire old pending payments periodically
       try {

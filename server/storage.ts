@@ -13,6 +13,7 @@ import {
   type InsertTelegramPayment,
   type DefaultBook
 } from "@shared/schema";
+import { randomInt } from "crypto";
 import { db } from "./db";
 import { eq, and, desc, lt, ne } from "drizzle-orm";
 
@@ -152,7 +153,7 @@ export class DatabaseStorage implements IStorage {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
     let tokenId = '';
     for (let i = 0; i < 12; i++) {
-      tokenId += chars.charAt(Math.floor(Math.random() * chars.length));
+      tokenId += chars.charAt(randomInt(chars.length));
     }
     
     const expiresAt = new Date(Date.now() + 60000); // 1 minute from now

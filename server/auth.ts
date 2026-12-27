@@ -3,6 +3,7 @@ import bcrypt from "bcrypt";
 import { db } from "./db";
 import { users, registerUserSchema, loginUserSchema, type User } from "@shared/schema";
 import { eq } from "drizzle-orm";
+import { loginLimit, registerLimit } from "./limits";
 
 declare module "express-session" {
   interface SessionData {
@@ -65,7 +66,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
 export function setupAuthRoutes(): Router {
   const router = Router();
 
-  router.post("/register", async (req, res) => {
+  router.post("/register", registerLimit, async (req, res) => {
     try {
       const result = registerUserSchema.safeParse(req.body);
       
@@ -107,7 +108,7 @@ export function setupAuthRoutes(): Router {
     }
   });
 
-  router.post("/login", async (req, res) => {
+  router.post("/login", loginLimit, async (req, res) => {
     try {
       const result = loginUserSchema.safeParse(req.body);
       
